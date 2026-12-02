@@ -127,18 +127,33 @@ public struct URL : Hashable, CustomStringConvertible, Codable, KotlinConverting
                 return nil
             }
             // As of iOS 17, URLs are automatically encoded if needed. We're only doing the query
+            // and any fragment that follows it
             let base = string.prefix(upTo: queryIndex)
-            let query = string.suffix(from: queryIndex + 1)
-            let queryItems = URLQueryItem.from(query)?.map { URLQueryItem(name: $0.name.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed) ?? "", value: $0.value?.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed)) }
-            let encodedQuery = URLQueryItem.queryString(from: queryItems)
+            let queryAndFragment = String(string.suffix(from: queryIndex + 1)).split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+            var encoded = base + "?" + URL.encodingIfInvalid(queryAndFragment[0], prefix: "?")
+            if queryAndFragment.count > 1 {
+                encoded += "#" + URL.encodingIfInvalid(queryAndFragment[1], prefix: "#")
+            }
             do {
-                self.platformValue = java.net.URI(base + "?" + (encodedQuery ?? ""))
+                self.platformValue = java.net.URI(encoded)
             } catch {
                 return nil
             }
         }
         self.baseURL = nil
         self.isDirectoryFlag = self.platformValue.scheme == "file" && string.hasSuffix("/")
+    }
+
+    /// Percent-encode the given query or fragment if it contains invalid characters.
+    ///
+    /// Like Darwin, we leave a valid component alone, but encode all of an invalid one, including any `%`.
+    private static func encodingIfInvalid(_ component: String, prefix: String) -> String {
+        do {
+            java.net.URI(prefix + component) // throws on malformed
+            return component
+        } catch {
+            return component.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed) ?? component
+        }
     }
 
     public init(fileURLWithPath path: String, isDirectory: Bool? = nil, relativeTo base: URL? = nil) {
