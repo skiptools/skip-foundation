@@ -169,7 +169,9 @@ class TestURLComponents: XCTestCase {
             ("https://example.com/?x=a b+c&y=x%26y", "https://example.com/?x=a%20b+c&y=x%2526y"),
             ("https://example.com/?x=100%", "https://example.com/?x=100%25"),
             ("https://example.com/?x=a b#f%20g", "https://example.com/?x=a%20b#f%20g"),
-            ("https://example.com/?x=a%20b#f g", "https://example.com/?x=a%20b#f%20g")
+            ("https://example.com/?x=a%20b#f g", "https://example.com/?x=a%20b#f%20g"),
+            ("https://example.com/#f g", "https://example.com/#f%20g"),
+            ("https://example.com/#f?x y#z", "https://example.com/#f?x%20y%23z")
         ]
         for (string, encoded) in expected {
             XCTAssertEqual(URL(string: string)?.absoluteString, encoded)
@@ -181,7 +183,41 @@ class TestURLComponents: XCTestCase {
             URLQueryItem(name: "x", value: "a b+c"),
             URLQueryItem(name: "y", value: "x%26y")
         ])
-        XCTAssertEqual(URLComponents(string: "https://example.com/?x=é&y[]=%26")?.queryItems?.first?.value, "é")
+        XCTAssertEqual(URLComponents(string: "https://example.com/?x=é")?.string, "https://example.com/?x=%C3%A9")
+    }
+
+    func test_fragment() throws {
+        // Each URL, with its decoded query and fragment
+        let urls: [(String, String?, String)] = [
+            ("https://example.com/p?x=1#frag", "x=1", "frag"),
+            ("https://example.com/p?x=1#f%20g", "x=1", "f g"),
+            ("https://example.com/p?x=1#a%2Fb?c=d", "x=1", "a/b?c=d"),
+            ("https://example.com/p#f?x=1", nil, "f?x=1"),
+            ("https://example.com/p#50%25", nil, "50%")
+        ]
+        for (string, query, fragment) in urls {
+            let url = try XCTUnwrap(URL(string: string))
+            let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+            XCTAssertEqual(components.query, query)
+            XCTAssertEqual(components.fragment, fragment)
+            XCTAssertEqual(components.string, string)
+            XCTAssertEqual(components.url?.absoluteString, string)
+            XCTAssertEqual(url.appendingPathComponent("z").absoluteString, string.replacingOccurrences(of: "/p", with: "/p/z"))
+        }
+
+        var components = try XCTUnwrap(URLComponents(string: "https://example.com/"))
+        components.fragment = "a b%20#é"
+        components.query = "x=1"
+        XCTAssertEqual(components.percentEncodedFragment, "a%20b%2520%23%C3%A9")
+        XCTAssertEqual(components.string, "https://example.com/?x=1#a%20b%2520%23%C3%A9")
+
+        components.percentEncodedFragment = "q%2Fr"
+        XCTAssertEqual(components.fragment, "q/r")
+        XCTAssertEqual(components.string, "https://example.com/?x=1#q%2Fr")
+
+        components.fragment = nil
+        XCTAssertNil(components.percentEncodedFragment)
+        XCTAssertEqual(components.string, "https://example.com/?x=1")
     }
 
     func test_mailtoBodyPreservesNewlinesAsPercentEncoding() throws {

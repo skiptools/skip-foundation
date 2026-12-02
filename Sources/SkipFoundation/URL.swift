@@ -123,16 +123,18 @@ public struct URL : Hashable, CustomStringConvertible, Codable, KotlinConverting
         do {
             self.platformValue = java.net.URI(string) // throws on malformed
         } catch {
-            guard encodingInvalidCharacters, let queryIndex = string.firstIndex(of: "?") else {
+            guard encodingInvalidCharacters else {
                 return nil
             }
-            // As of iOS 17, URLs are automatically encoded if needed. We're only doing the query
-            // and any fragment that follows it
-            let base = string.prefix(upTo: queryIndex)
-            let queryAndFragment = String(string.suffix(from: queryIndex + 1)).split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
-            var encoded = base + "?" + URL.encodingIfInvalid(queryAndFragment[0], prefix: "?")
-            if queryAndFragment.count > 1 {
-                encoded += "#" + URL.encodingIfInvalid(queryAndFragment[1], prefix: "#")
+            // As of iOS 17, URLs are automatically encoded if needed. We're only doing the query and fragment
+            let baseAndFragment = string.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+            let baseAndQuery = baseAndFragment[0].split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+            var encoded = baseAndQuery[0]
+            if baseAndQuery.count > 1 {
+                encoded += "?" + URL.encodingIfInvalid(baseAndQuery[1], prefix: "?")
+            }
+            if baseAndFragment.count > 1 {
+                encoded += "#" + URL.encodingIfInvalid(baseAndFragment[1], prefix: "#")
             }
             do {
                 self.platformValue = java.net.URI(encoded)

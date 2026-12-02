@@ -39,9 +39,9 @@ public struct URLComponents : Hashable, Equatable, Sendable {
             self.host = validURL?.host(percentEncoded: false)
             self.port = validURL?.port
             self.percentEncodedPath = validURL?.path(percentEncoded: true) ?? ""
-            self.fragment = validURL?.fragment
             // `java.net.URI` permits some unencoded characters that Darwin does not, e.g. non-ASCII characters
-            self.percentEncodedQuery = validURL?.query(percentEncoded: true)?.addingPercentEncoding(withAllowedCharacters: URLComponents.percentEncodedQueryAllowed)
+            self.percentEncodedQuery = validURL?.query(percentEncoded: true)?.addingPercentEncoding(withAllowedCharacters: URLComponents.percentEncodedAllowed)
+            self.percentEncodedFragment = validURL?.fragment(percentEncoded: true)?.addingPercentEncoding(withAllowedCharacters: URLComponents.percentEncodedAllowed)
         }
     }
 
@@ -68,11 +68,11 @@ public struct URLComponents : Hashable, Equatable, Sendable {
                 }
             }
             string += percentEncodedPath
-            if let fragment {
-                string += "#" + fragment
-            }
             if let percentEncodedQuery {
                 string += "?" + percentEncodedQuery
+            }
+            if let percentEncodedFragment {
+                string += "#" + percentEncodedFragment
             }
             return string.isEmpty ? nil : string
         }
@@ -89,13 +89,13 @@ public struct URLComponents : Hashable, Equatable, Sendable {
     public var host: String? = nil
     public var port: Int? = nil
     public var percentEncodedPath = ""
-    public var fragment: String? = nil
-    // We store the encoded query because decoding is lossy: once decoded, we can't tell a `&` or `=` in a name
-    // or value from a delimiter
+    // We store the encoded query and fragment because decoding is lossy: e.g. once decoded, we can't tell a `&`
+    // or `=` in a query item's name or value from a delimiter
     public var percentEncodedQuery: String? = nil
+    public var percentEncodedFragment: String? = nil
 
-    /// The characters to leave alone when completing the encoding of an already-encoded query.
-    private static let percentEncodedQueryAllowed = CharacterSet.urlQueryAllowed.union(CharacterSet(charactersIn: "%"))
+    /// The characters to leave alone when completing the encoding of an already-encoded query or fragment.
+    private static let percentEncodedAllowed = CharacterSet.urlQueryAllowed.union(CharacterSet(charactersIn: "%"))
     /// The characters to leave alone in a query item's name and value. Like Darwin, this includes `+`.
     private static let queryItemAllowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&="))
 
@@ -180,12 +180,12 @@ public struct URLComponents : Hashable, Equatable, Sendable {
         }
     }
 
-    public var percentEncodedFragment: String? {
+    public var fragment: String? {
         get {
-            return fragment?.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlFragmentAllowed)
+            return percentEncodedFragment?.removingPercentEncoding
         }
         set {
-            fragment = newValue?.removingPercentEncoding
+            percentEncodedFragment = newValue?.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlFragmentAllowed)
         }
     }
 
@@ -199,7 +199,7 @@ public struct URLComponents : Hashable, Equatable, Sendable {
             }
             return percentEncodedQuery.split(separator: "&", omittingEmptySubsequences: false).map { item in
                 let nameAndValue = item.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-                return URLQueryItem(name: String(nameAndValue[0]), value: nameAndValue.count > 1 ? String(nameAndValue[1]) : nil)
+                return URLQueryItem(name: nameAndValue[0], value: nameAndValue.count > 1 ? nameAndValue[1] : nil)
             }
         }
         set {
