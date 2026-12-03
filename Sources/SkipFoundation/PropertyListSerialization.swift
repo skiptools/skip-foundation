@@ -163,11 +163,16 @@ public class PropertyListSerialization {
     }
 
     private static func icuLiteral(_ text: String) -> String {
-        text.replace("'", "''")
-            .replace("{", "'{'")
-            .replace("}", "'}'")
-            .replace("#", "'#'")
-            .replace("|", "'|'")
+        // Only braces and # start ICU quoting inside a plural message. A pipe
+        // is syntax only in a choice message: quoting it here can instead quote
+        // the following generated argument's opening brace.
+        let syntax = java.util.regex.Pattern.compile("[{}#]").matcher(text)
+        guard syntax.find() else { return text.replace("'", "''") }
+        // Quote the suffix as one span so adjacent syntax characters do not
+        // create doubled apostrophes (which ICU renders as literal apostrophes).
+        let start = syntax.start()
+        return text.substring(0, start).replace("'", "''")
+            + "'" + text.substring(start).replace("'", "''") + "'"
     }
 
     private static func openStepPropertyList(from data: Data, options: PropertyListSerialization.ReadOptions = []) throws -> [String: String]? {
