@@ -65,6 +65,161 @@ class TestURLComponents: XCTestCase {
         XCTAssertEqual(["feed%20me": "feed%20me"], query)
     }
 
+    func test_queryItemsRoundTripReservedCharacters() throws {
+        // Each value, with the encoding that Darwin gives it
+        let values = [
+            ("x+y", "x+y"),
+            ("x & y", "x%20%26%20y"),
+            ("a=b", "a%3Db"),
+            ("100%", "100%25"),
+            ("%26", "%2526"),
+            ("a#b", "a%23b"),
+            ("a;b/c?d:e@f", "a;b/c?d:e@f"),
+            ("日本", "%E6%97%A5%E6%9C%AC")
+        ]
+        for (value, encoded) in values {
+            let items = [URLQueryItem(name: "q", value: value), URLQueryItem(name: value, value: "x")]
+            var components = URLComponents()
+            components.scheme = "https"
+            components.host = "example.com"
+            components.path = "/search"
+            components.queryItems = items
+            XCTAssertEqual(components.queryItems, items)
+            XCTAssertEqual(components.percentEncodedQuery, "q=\(encoded)&\(encoded)=x")
+            XCTAssertEqual(components.string, "https://example.com/search?q=\(encoded)&\(encoded)=x")
+
+            let url = try XCTUnwrap(components.url)
+            let parsed = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+            XCTAssertEqual(parsed.queryItems, items)
+            XCTAssertEqual(parsed, components)
+        }
+    }
+
+    func test_queryItemsFromPercentEncodedURL() throws {
+        // Delimiters are only significant before decoding, and `+` is not a space
+        let string = "https://example.com/search?a=x+y&b=x%2By&c=x%26y&d%3D=e%3Df=g&h=100%2525"
+        let components = try XCTUnwrap(URLComponents(string: string))
+        XCTAssertEqual(components.queryItems, [
+            URLQueryItem(name: "a", value: "x+y"),
+            URLQueryItem(name: "b", value: "x+y"),
+            URLQueryItem(name: "c", value: "x&y"),
+            URLQueryItem(name: "d=", value: "e=f=g"),
+            URLQueryItem(name: "h", value: "100%25")
+        ])
+        XCTAssertEqual(components.percentEncodedQueryItems, [
+            URLQueryItem(name: "a", value: "x+y"),
+            URLQueryItem(name: "b", value: "x%2By"),
+            URLQueryItem(name: "c", value: "x%26y"),
+            URLQueryItem(name: "d%3D", value: "e%3Df=g"),
+            URLQueryItem(name: "h", value: "100%2525")
+        ])
+        XCTAssertEqual(components.query, "a=x+y&b=x+y&c=x&y&d==e=f=g&h=100%25")
+        // The original encoding is preserved
+        XCTAssertEqual(components.string, string)
+        XCTAssertEqual(components.url?.absoluteString, string)
+    }
+
+    func test_queryItemsWithoutValues() throws {
+        let string = "https://example.com/?flag&empty=&&=value"
+        let components = try XCTUnwrap(URLComponents(string: string))
+        XCTAssertEqual(components.queryItems, [
+            URLQueryItem(name: "flag", value: nil),
+            URLQueryItem(name: "empty", value: ""),
+            URLQueryItem(name: "", value: nil),
+            URLQueryItem(name: "", value: "value")
+        ])
+        XCTAssertEqual(components.string, string)
+
+        var copy = components
+        copy.queryItems = components.queryItems
+        XCTAssertEqual(copy.string, string)
+
+        copy.queryItems = []
+        XCTAssertEqual(copy.queryItems?.count, 0)
+        XCTAssertEqual(copy.string, "https://example.com/?")
+        copy.queryItems = nil
+        XCTAssertNil(copy.queryItems)
+        XCTAssertNil(copy.query)
+        XCTAssertNil(copy.percentEncodedQuery)
+        XCTAssertEqual(copy.string, "https://example.com/")
+    }
+
+    func test_querySetters() {
+        var components = URLComponents()
+        components.query = "a=b c&d=e+f%26g"
+        XCTAssertEqual(components.percentEncodedQuery, "a=b%20c&d=e+f%2526g")
+        XCTAssertEqual(components.queryItems, [URLQueryItem(name: "a", value: "b c"), URLQueryItem(name: "d", value: "e+f%26g")])
+
+        components.percentEncodedQuery = "q=x%20%26%20y"
+        XCTAssertEqual(components.query, "q=x & y")
+        XCTAssertEqual(components.queryItems, [URLQueryItem(name: "q", value: "x & y")])
+
+        components.percentEncodedQueryItems = [URLQueryItem(name: "g%26", value: "x%2By+z%26")]
+        XCTAssertEqual(components.percentEncodedQuery, "g%26=x%2By+z%26")
+        XCTAssertEqual(components.queryItems, [URLQueryItem(name: "g&", value: "x+y+z&")])
+
+        components.queryItems?.append(URLQueryItem(name: "h", value: "x&y"))
+        XCTAssertEqual(components.percentEncodedQuery, "g%26=x+y+z%26&h=x%26y")
+    }
+
+    func test_queryEncodingInvalidCharacters() {
+        // A query containing invalid characters is encoded in its entirety, including any `%`
+        let expected = [
+            ("https://example.com/?x=a b", "https://example.com/?x=a%20b"),
+            ("https://example.com/?x=a b+c&y=x%26y", "https://example.com/?x=a%20b+c&y=x%2526y"),
+            ("https://example.com/?x=100%", "https://example.com/?x=100%25"),
+            ("https://example.com/?x=a b#f%20g", "https://example.com/?x=a%20b#f%20g"),
+            ("https://example.com/?x=a%20b#f g", "https://example.com/?x=a%20b#f%20g"),
+            ("https://example.com/#f g", "https://example.com/#f%20g"),
+            ("https://example.com/#f?x y#z", "https://example.com/#f?x%20y%23z")
+        ]
+        for (string, encoded) in expected {
+            XCTAssertEqual(URL(string: string)?.absoluteString, encoded)
+            if #available(macOS 14, iOS 17, tvOS 17, watchOS 10, *) {
+                XCTAssertNil(URL(string: string, encodingInvalidCharacters: false))
+            }
+        }
+        XCTAssertEqual(URLComponents(string: "https://example.com/?x=a b+c&y=x%26y")?.queryItems, [
+            URLQueryItem(name: "x", value: "a b+c"),
+            URLQueryItem(name: "y", value: "x%26y")
+        ])
+        XCTAssertEqual(URLComponents(string: "https://example.com/?x=é")?.string, "https://example.com/?x=%C3%A9")
+    }
+
+    func test_fragment() throws {
+        // Each URL, with its decoded query and fragment
+        let urls: [(String, String?, String)] = [
+            ("https://example.com/p?x=1#frag", "x=1", "frag"),
+            ("https://example.com/p?x=1#f%20g", "x=1", "f g"),
+            ("https://example.com/p?x=1#a%2Fb?c=d", "x=1", "a/b?c=d"),
+            ("https://example.com/p#f?x=1", nil, "f?x=1"),
+            ("https://example.com/p#50%25", nil, "50%")
+        ]
+        for (string, query, fragment) in urls {
+            let url = try XCTUnwrap(URL(string: string))
+            let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+            XCTAssertEqual(components.query, query)
+            XCTAssertEqual(components.fragment, fragment)
+            XCTAssertEqual(components.string, string)
+            XCTAssertEqual(components.url?.absoluteString, string)
+            XCTAssertEqual(url.appendingPathComponent("z").absoluteString, string.replacingOccurrences(of: "/p", with: "/p/z"))
+        }
+
+        var components = try XCTUnwrap(URLComponents(string: "https://example.com/"))
+        components.fragment = "a b%20#é"
+        components.query = "x=1"
+        XCTAssertEqual(components.percentEncodedFragment, "a%20b%2520%23%C3%A9")
+        XCTAssertEqual(components.string, "https://example.com/?x=1#a%20b%2520%23%C3%A9")
+
+        components.percentEncodedFragment = "q%2Fr"
+        XCTAssertEqual(components.fragment, "q/r")
+        XCTAssertEqual(components.string, "https://example.com/?x=1#q%2Fr")
+
+        components.fragment = nil
+        XCTAssertNil(components.percentEncodedFragment)
+        XCTAssertEqual(components.string, "https://example.com/?x=1")
+    }
+
     func test_mailtoBodyPreservesNewlinesAsPercentEncoding() throws {
         let letterBody = "Dear Kate,\n\nHere's to the crazy ones.\n\nTake care,\nJohn Appleseed"
         var components = URLComponents()

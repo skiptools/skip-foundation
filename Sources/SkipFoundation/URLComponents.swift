@@ -1,6 +1,5 @@
 // Copyright 2023–2026 Skip
 #if SKIP
-import okhttp3.HttpUrl.Companion.toHttpUrl
 
 public struct URLComponents : Hashable, Equatable, Sendable {
     public init() {
@@ -40,8 +39,9 @@ public struct URLComponents : Hashable, Equatable, Sendable {
             self.host = validURL?.host(percentEncoded: false)
             self.port = validURL?.port
             self.percentEncodedPath = validURL?.path(percentEncoded: true) ?? ""
-            self.fragment = validURL?.fragment
-            self.queryItems = URLQueryItem.from(validURL?.query(percentEncoded: false))
+            // `java.net.URI` permits some unencoded characters that Darwin does not, e.g. non-ASCII characters
+            self.percentEncodedQuery = validURL?.query(percentEncoded: true)?.addingPercentEncoding(withAllowedCharacters: URLComponents.percentEncodedAllowed)
+            self.percentEncodedFragment = validURL?.fragment(percentEncoded: true)?.addingPercentEncoding(withAllowedCharacters: URLComponents.percentEncodedAllowed)
         }
     }
 
@@ -68,11 +68,11 @@ public struct URLComponents : Hashable, Equatable, Sendable {
                 }
             }
             string += percentEncodedPath
-            if let fragment {
-                string += "#" + fragment
+            if let percentEncodedQuery {
+                string += "?" + percentEncodedQuery
             }
-            if let query = URLQueryItem.queryString(from: queryItems) {
-                string += "?" + query
+            if let percentEncodedFragment {
+                string += "#" + percentEncodedFragment
             }
             return string.isEmpty ? nil : string
         }
@@ -89,8 +89,24 @@ public struct URLComponents : Hashable, Equatable, Sendable {
     public var host: String? = nil
     public var port: Int? = nil
     public var percentEncodedPath = ""
-    public var fragment: String? = nil
-    public var queryItems: [URLQueryItem]? = nil
+    // We store the encoded query and fragment because decoding is lossy: e.g. once decoded, we can't tell a `&`
+    // or `=` in a query item's name or value from a delimiter
+    public var percentEncodedQuery: String? = nil
+    public var percentEncodedFragment: String? = nil
+
+    /// The characters to leave alone when completing the encoding of an already-encoded query or fragment.
+    private static let percentEncodedAllowed = CharacterSet.urlQueryAllowed.union(CharacterSet(charactersIn: "%"))
+    /// The characters to leave alone in a query item's name and value. Like Darwin, this includes `+`.
+    private static let queryItemAllowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&="))
+
+    public var queryItems: [URLQueryItem]? {
+        get {
+            return percentEncodedQueryItems?.map { URLQueryItem(name: $0.name.removingPercentEncoding ?? $0.name, value: $0.value?.removingPercentEncoding) }
+        }
+        set {
+            percentEncodedQueryItems = newValue?.map { URLQueryItem(name: $0.name.addingPercentEncoding(withAllowedCharacters: URLComponents.queryItemAllowed) ?? "", value: $0.value?.addingPercentEncoding(withAllowedCharacters: URLComponents.queryItemAllowed)) }
+        }
+    }
 
     @available(*, unavailable)
     public var user: String? {
@@ -112,10 +128,10 @@ public struct URLComponents : Hashable, Equatable, Sendable {
 
     public var query: String? {
         get {
-            return URLQueryItem.queryString(from: queryItems)
+            return percentEncodedQuery?.removingPercentEncoding
         }
         set {
-            queryItems = URLQueryItem.from(newValue)
+            percentEncodedQuery = newValue?.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed)
         }
     }
 
@@ -164,30 +180,36 @@ public struct URLComponents : Hashable, Equatable, Sendable {
         }
     }
 
-    public var percentEncodedQuery: String? {
+    public var fragment: String? {
         get {
-            return URLQueryItem.queryString(from: queryItems)
+            return percentEncodedFragment?.removingPercentEncoding
         }
         set {
-            self.query = newValue?.removingPercentEncoding
-        }
-    }
-
-    public var percentEncodedFragment: String? {
-        get {
-            return fragment?.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlFragmentAllowed)
-        }
-        set {
-            fragment = newValue?.removingPercentEncoding
+            percentEncodedFragment = newValue?.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlFragmentAllowed)
         }
     }
 
     public var percentEncodedQueryItems: [URLQueryItem]? {
         get {
-            return queryItems?.map { URLQueryItem(name: $0.name.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed) ?? "", value: $0.value?.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed)) }
+            guard let percentEncodedQuery else {
+                return nil
+            }
+            guard !percentEncodedQuery.isEmpty else {
+                return Array<URLQueryItem>()
+            }
+            return percentEncodedQuery.split(separator: "&", omittingEmptySubsequences: false).map { item in
+                let nameAndValue = item.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                return URLQueryItem(name: nameAndValue[0], value: nameAndValue.count > 1 ? nameAndValue[1] : nil)
+            }
         }
         set {
-            queryItems = newValue?.map { URLQueryItem(name: $0.name.removingPercentEncoding ?? $0.name, value: $0.value?.removingPercentEncoding) }
+            percentEncodedQuery = newValue?.map { item in
+                if let value = item.value {
+                    return item.name + "=" + value
+                } else {
+                    return item.name
+                }
+            }.joined(separator: "&")
         }
     }
 
@@ -235,42 +257,6 @@ public struct URLComponents : Hashable, Equatable, Sendable {
 public struct URLQueryItem : Hashable, Equatable, Sendable {
     public var name: String
     public var value: String?
-
-    static func from(_ string: String?) -> [URLQueryItem]? {
-        guard let string, !string.isEmpty else {
-            return nil
-        }
-        do {
-            // Use okhttp's query parsing
-            guard let httpUrl = ("http://skip.tools/?" + string).toHttpUrl() else {
-                return nil
-            }
-            return (0..<httpUrl.querySize).map { index in
-                let name = httpUrl.queryParameterName(index)
-                let value = httpUrl.queryParameterValue(index)
-                return URLQueryItem(name: name, value: value)
-            }
-        } catch {
-            return nil
-        }
-    }
-
-    static func queryString(from items: [URLQueryItem]?) -> String? {
-        guard let items, !items.isEmpty else {
-            return nil
-        }
-        var query = ""
-        for item in items {
-            let name = item.name.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed) ?? item.name
-            let rawValue = item.value ?? ""
-            let value = rawValue.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed) ?? rawValue
-            if !query.isEmpty {
-                query += "&"
-            }
-            query += name + "=" + value
-        }
-        return query
-    }
 }
 
 #endif
