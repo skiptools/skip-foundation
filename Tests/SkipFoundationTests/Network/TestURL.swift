@@ -528,6 +528,99 @@ class TestURL : XCTestCase {
         #endif
     }
 
+    func test_init_filePath_directoryHint() {
+        let directory = URL(filePath: "/tmp/docs/")
+        XCTAssertEqual(directory.absoluteString, "file:///tmp/docs/")
+        XCTAssertTrue(directory.hasDirectoryPath)
+        XCTAssertEqual(directory.path, "/tmp/docs")
+        XCTAssertEqual(directory.path(percentEncoded: true), "/tmp/docs/")
+        XCTAssertEqual(directory.relativePath, "/tmp/docs")
+        XCTAssertEqual(directory, URL(string: "file:///tmp/docs/")!)
+
+        let file = URL(filePath: "/tmp/docs")
+        XCTAssertEqual(file.absoluteString, "file:///tmp/docs")
+        XCTAssertFalse(file.hasDirectoryPath)
+
+        let explicitDirectory = URL(filePath: "/tmp/docs", directoryHint: .isDirectory)
+        XCTAssertEqual(explicitDirectory.absoluteString, "file:///tmp/docs/")
+        XCTAssertEqual(explicitDirectory, URL(string: "file:///tmp/docs/")!)
+
+        // Unlike appending(path:), the initializer honors .notDirectory by dropping trailing slashes
+        let notDirectory = URL(filePath: "/tmp/docs//", directoryHint: .notDirectory)
+        XCTAssertEqual(notDirectory.absoluteString, "file:///tmp/docs")
+        XCTAssertFalse(notDirectory.hasDirectoryPath)
+        XCTAssertEqual(URL(filePath: "/", directoryHint: .notDirectory).absoluteString, "file:///")
+        XCTAssertEqual(URL(fileURLWithPath: "/tmp/docs/", isDirectory: false).absoluteString, "file:///tmp/docs")
+        XCTAssertEqual(URL(fileURLWithPath: "/tmp/docs", isDirectory: true).absoluteString, "file:///tmp/docs/")
+
+        let escaped = URL(filePath: "/tmp/foo bar (1)?#%.pdf")
+        XCTAssertEqual(escaped.absoluteString, "file:///tmp/foo%20bar%20(1)%3F%23%25.pdf")
+        XCTAssertEqual(escaped.path, "/tmp/foo bar (1)?#%.pdf")
+        XCTAssertEqual(escaped.lastPathComponent, "foo bar (1)?#%.pdf")
+
+        // An absolute path ignores the base URL
+        let absoluteWithBase = URL(filePath: "/etc/hosts", relativeTo: URL(filePath: "/tmp/"))
+        XCTAssertNil(absoluteWithBase.baseURL)
+        XCTAssertEqual(absoluteWithBase.absoluteString, "file:///etc/hosts")
+
+        let base = URL(filePath: "/tmp/base/")
+        let relativeDirectory = URL(filePath: "docs", directoryHint: .isDirectory, relativeTo: base)
+        XCTAssertEqual(relativeDirectory.relativeString, "docs/")
+        XCTAssertEqual(relativeDirectory.baseURL, base)
+        XCTAssertEqual(relativeDirectory.absoluteString, "file:///tmp/base/docs/")
+        XCTAssertEqual(relativeDirectory.path, "/tmp/base/docs")
+        XCTAssertEqual(relativeDirectory.relativePath, "docs")
+        XCTAssertTrue(relativeDirectory.hasDirectoryPath)
+        XCTAssertEqual(relativeDirectory.description, "docs/ -- file:///tmp/base/")
+
+        // A base URL that isn't a directory resolves relative paths against its parent directory
+        let fileBase = URL(filePath: "/tmp/base/file.txt")
+        XCTAssertEqual(URL(filePath: "sibling.txt", relativeTo: fileBase).absoluteString, "file:///tmp/base/sibling.txt")
+
+        // Like Foundation, colons in the first segment of a relative path are escaped so they aren't parsed as a scheme
+        let colonURL = URL(filePath: "10:30.png", relativeTo: base)
+        XCTAssertEqual(colonURL.relativeString, "10%3A30.png")
+        XCTAssertEqual(colonURL.absoluteString, "file:///tmp/base/10%3A30.png")
+        XCTAssertEqual(URL(filePath: "x/a:b", relativeTo: base).absoluteString, "file:///tmp/base/x/a:b")
+
+        // An empty path refers to the base directory
+        let emptyURL = URL(filePath: "", directoryHint: .isDirectory, relativeTo: base)
+        XCTAssertEqual(emptyURL.relativeString, "./")
+        XCTAssertEqual(emptyURL.absoluteString, "file:///tmp/base/")
+
+        // A relative path keeps the scheme of its base URL
+        XCTAssertEqual(URL(filePath: "docs", relativeTo: URL(string: "https://example.com/a/")!).absoluteString, "https://example.com/a/docs")
+
+        // A relative path with no base URL is relative to the current directory
+        let relativeToCurrentDirectory = URL(filePath: "docs/note")
+        XCTAssertEqual(relativeToCurrentDirectory.relativeString, "docs/note")
+        XCTAssertEqual(relativeToCurrentDirectory.baseURL, URL.currentDirectory())
+        XCTAssertEqual(relativeToCurrentDirectory.absoluteString, URL.currentDirectory().absoluteString + "docs/note")
+    }
+
+    func test_relativeURLResolution() {
+        let child = URL(string: "child/", relativeTo: URL(filePath: "/tmp/base/"))!
+        XCTAssertEqual(child.absoluteString, "file:///tmp/base/child/")
+        XCTAssertEqual(child.relativeString, "child/")
+        XCTAssertEqual(child.description, "child/ -- file:///tmp/base/")
+        XCTAssertEqual(child.path, "/tmp/base/child")
+        XCTAssertTrue(child.hasDirectoryPath)
+
+        let sibling = URL(string: "sibling", relativeTo: URL(string: "file:///tmp/base/file.txt")!)!
+        XCTAssertEqual(sibling.absoluteString, "file:///tmp/base/sibling")
+        XCTAssertFalse(sibling.hasDirectoryPath)
+
+        // An absolute reference keeps its own form
+        XCTAssertEqual(URL(string: "file:/other", relativeTo: URL(filePath: "/tmp/base/"))!.absoluteString, "file:/other")
+
+        let https = URL(string: "https://example.com/a/")!
+        XCTAssertTrue(https.hasDirectoryPath)
+        XCTAssertEqual(https.path, "/a")
+        XCTAssertEqual(https.path(percentEncoded: true), "/a/")
+        XCTAssertFalse(URL(string: "https://example.com")!.hasDirectoryPath)
+        XCTAssertTrue(URL(string: "https://example.com/a/..")!.hasDirectoryPath)
+    }
+
     func test_URLByResolvingSymlinksInPathShouldRemoveDuplicatedPathSeparators() {
         let url = URL(fileURLWithPath: "//foo///bar////baz/")
         let result = url.resolvingSymlinksInPath()
@@ -778,20 +871,118 @@ class TestURL : XCTestCase {
     }
 
     func test_appendingPathComponent() {
-        let appendComponent = "foo"
         let urlsExpected = [
-            ("www.swift.org", "www.swift.org/\(appendComponent)"),
-            ("https://www.swift.org/", "https://www.swift.org/\(appendComponent)"),
-            ("https://www.swift.org/a+b#hash", "https://www.swift.org/a+b/\(appendComponent)#hash"),
-            ("https://www.swift.org/a%20b/#hash?q", "https://www.swift.org/a%20b/\(appendComponent)#hash?q"),
+            ("www.swift.org", "foo", "www.swift.org/foo"),
+            ("https://www.swift.org/", "foo", "https://www.swift.org/foo"),
+            ("https://www.swift.org/a+b#hash", "foo", "https://www.swift.org/a+b/foo#hash"),
+            ("https://www.swift.org/a%20b/#hash?q", "foo", "https://www.swift.org/a%20b/foo#hash?q"),
+            ("https://example.com/", "foo bar (1).png", "https://example.com/foo%20bar%20(1).png"),
+            ("https://example.com/", "foo/bar", "https://example.com/foo/bar"),
         ]
-        for (urlString, expected) in urlsExpected {
+        for (urlString, appendComponent, expected) in urlsExpected {
             let url = URL(string: urlString)!
             XCTAssertEqual(url.appendingPathComponent(appendComponent).absoluteString, expected)
         }
         #if SKIP
         XCTAssertEqual(URL(string: "jar:file:/data/app/~~GrNJyKuGMG-gs4i97rlqHg==/skip.ui.test-5w0MhfIK6rNxUpG8yMuXgg==/base.apk!/skip/ui/Resources/")!.appendingPathComponent("Localizable").absoluteString, "jar:file:/data/app/~~GrNJyKuGMG-gs4i97rlqHg==/skip.ui.test-5w0MhfIK6rNxUpG8yMuXgg==/base.apk!/skip/ui/Resources/Localizable")
         #endif
+    }
+
+    func test_appending_path_directoryHint() {
+        let baseURL = URL(string: "https://example.com/tmp")!
+
+        let explicitDirectoryURL = baseURL.appending(path: "docs", directoryHint: .isDirectory)
+        XCTAssertEqual(explicitDirectoryURL.absoluteString, "https://example.com/tmp/docs/")
+        XCTAssertTrue(explicitDirectoryURL.hasDirectoryPath)
+
+        let explicitDirectoryURLSlash = baseURL.appending(path: "docs/", directoryHint: .isDirectory)
+        XCTAssertEqual(explicitDirectoryURLSlash.absoluteString, "https://example.com/tmp/docs/")
+        XCTAssertTrue(explicitDirectoryURLSlash.hasDirectoryPath)
+
+        let inferredDirectoryURL = baseURL.appending(path: "docs/", directoryHint: .inferFromPath)
+        XCTAssertEqual(inferredDirectoryURL.absoluteString, "https://example.com/tmp/docs/")
+        XCTAssertTrue(inferredDirectoryURL.hasDirectoryPath)
+
+        let inferredFileURL = baseURL.appending(path: "notes.txt", directoryHint: .inferFromPath)
+        XCTAssertEqual(inferredFileURL.absoluteString, "https://example.com/tmp/notes.txt")
+        XCTAssertFalse(inferredFileURL.hasDirectoryPath)
+
+        // When appending, Foundation treats .notDirectory as .inferFromPath
+        // (It is kind of silly to say "append docs/, but this is not a directory"!)
+        let explicitFileURLFromSlashPath = baseURL.appending(path: "docs/", directoryHint: .notDirectory)
+        XCTAssertEqual(explicitFileURLFromSlashPath.absoluteString, "https://example.com/tmp/docs/")
+        XCTAssertTrue(explicitFileURLFromSlashPath.hasDirectoryPath)
+        XCTAssertEqual(baseURL.appendingPathComponent("docs/", isDirectory: false).absoluteString, "https://example.com/tmp/docs/")
+
+        // .checkFileSystem infers from the path for URLs that aren't file URLs
+        XCTAssertEqual(baseURL.appending(path: "docs", directoryHint: .checkFileSystem).absoluteString, "https://example.com/tmp/docs")
+
+        // A leading slash doesn't add another separator
+        XCTAssertEqual(baseURL.appending(path: "/docs").absoluteString, "https://example.com/tmp/docs")
+        XCTAssertEqual(URL(string: "https://example.com/tmp/")!.appending(path: "/docs").absoluteString, "https://example.com/tmp/docs")
+        XCTAssertEqual(URL(string: "https://example.com")!.appending(path: "docs").absoluteString, "https://example.com/docs")
+
+        // Appending an empty path makes the URL a directory
+        XCTAssertEqual(baseURL.appending(path: "").absoluteString, "https://example.com/tmp/")
+
+        XCTAssertEqual(baseURL.appending(path: "a b?c#%41").absoluteString, "https://example.com/tmp/a%20b%3Fc%23%2541")
+
+        // The host, query, fragment, and existing percent-encoding are preserved
+        XCTAssertEqual(URL(string: "https://example.com/tmp?q=1#f")!.appending(path: "docs", directoryHint: .isDirectory).absoluteString, "https://example.com/tmp/docs/?q=1#f")
+        XCTAssertEqual(URL(string: "file:///a?q=1")!.appending(path: "child", directoryHint: .isDirectory).absoluteString, "file:///a/child/?q=1")
+        XCTAssertEqual(URL(string: "file://server/share/a%2Fb/")!.appending(path: "c").absoluteString, "file://server/share/a%2Fb/c")
+
+        XCTAssertEqual(URL(string: "mailto:x@y?subject=z")!.appending(path: "docs").absoluteString, "mailto:x@y/docs?subject=z")
+        XCTAssertEqual(URL(string: "?q")!.appending(path: "a:b").relativeString, "./a:b?q")
+
+        // A relative URL stays relative to its base URL
+        let relativeURL = URL(string: "a", relativeTo: URL(string: "https://example.com/b/")!)!.appending(path: "c")
+        XCTAssertEqual(relativeURL.relativeString, "a/c")
+        XCTAssertEqual(relativeURL.absoluteString, "https://example.com/b/a/c")
+    }
+
+    func test_appending_path_directoryHint_checkFileSystem() throws {
+        try withTemporaryDirectory { temporaryDirectoryURL, temporaryDirectoryPath in
+            let fileManager = FileManager.default
+            try Data("test".utf8).write(to: URL(filePath: "\(temporaryDirectoryPath)/existing-file.txt"))
+            try fileManager.createDirectory(atPath: "\(temporaryDirectoryPath)/existing-directory", withIntermediateDirectories: false)
+            try fileManager.createSymbolicLink(atPath: "\(temporaryDirectoryPath)/directory-link", withDestinationPath: "\(temporaryDirectoryPath)/existing-directory")
+
+            let directoryURL = URL(filePath: temporaryDirectoryPath, directoryHint: .isDirectory)
+            let prefix = "file://\(temporaryDirectoryPath)/"
+            XCTAssertEqual(directoryURL.absoluteString, prefix)
+
+            // A missing entry, or a path with a trailing slash, falls back to path inference
+            XCTAssertEqual(directoryURL.appending(path: "missing-entry", directoryHint: .checkFileSystem).absoluteString, prefix + "missing-entry")
+            XCTAssertEqual(directoryURL.appending(path: "missing-entry/", directoryHint: .checkFileSystem).absoluteString, prefix + "missing-entry/")
+            XCTAssertEqual(directoryURL.appending(path: "existing-file.txt", directoryHint: .checkFileSystem).absoluteString, prefix + "existing-file.txt")
+            XCTAssertEqual(directoryURL.appending(path: "existing-file.txt/", directoryHint: .checkFileSystem).absoluteString, prefix + "existing-file.txt/")
+            XCTAssertEqual(directoryURL.appending(path: "existing-directory", directoryHint: .checkFileSystem).absoluteString, prefix + "existing-directory/")
+            XCTAssertEqual(directoryURL.appending(path: "existing-directory/", directoryHint: .checkFileSystem).absoluteString, prefix + "existing-directory/")
+            // A symbolic link to a directory isn't treated as a directory
+            XCTAssertEqual(directoryURL.appending(path: "directory-link", directoryHint: .checkFileSystem).absoluteString, prefix + "directory-link")
+
+            XCTAssertEqual(URL(filePath: "\(temporaryDirectoryPath)/existing-directory", directoryHint: .checkFileSystem).absoluteString, prefix + "existing-directory/")
+            XCTAssertEqual(URL(filePath: "\(temporaryDirectoryPath)/existing-file.txt", directoryHint: .checkFileSystem).absoluteString, prefix + "existing-file.txt")
+            XCTAssertEqual(URL(filePath: "\(temporaryDirectoryPath)/directory-link", directoryHint: .checkFileSystem).absoluteString, prefix + "directory-link")
+
+            // A relative path checks the entry it resolves to
+            let relativeDirectory = URL(filePath: "existing-directory", directoryHint: .checkFileSystem, relativeTo: directoryURL)
+            XCTAssertEqual(relativeDirectory.relativeString, "existing-directory/")
+            XCTAssertEqual(relativeDirectory.absoluteString, prefix + "existing-directory/")
+            let fileBaseURL = URL(filePath: "\(temporaryDirectoryPath)/existing-file.txt")
+            let siblingDirectory = URL(filePath: "existing-directory", directoryHint: .checkFileSystem, relativeTo: fileBaseURL)
+            XCTAssertEqual(siblingDirectory.absoluteString, prefix + "existing-directory/")
+
+            XCTAssertTrue(try URL(filePath: "existing-file.txt", relativeTo: directoryURL).checkResourceIsReachable())
+
+            // standardizedFileURL and resolvingSymlinksInPath keep the URL's directory hint
+            XCTAssertEqual(URL(filePath: "\(temporaryDirectoryPath)/existing-directory").standardizedFileURL.absoluteString, prefix + "existing-directory")
+            XCTAssertEqual(URL(filePath: "\(temporaryDirectoryPath)/missing-directory/").standardizedFileURL.absoluteString, prefix + "missing-directory/")
+            XCTAssertFalse(URL(filePath: "\(temporaryDirectoryPath)/existing-directory").resolvingSymlinksInPath().hasDirectoryPath)
+            XCTAssertTrue(URL(filePath: "\(temporaryDirectoryPath)/existing-directory/").resolvingSymlinksInPath().hasDirectoryPath)
+            XCTAssertEqual(URL(filePath: "\(temporaryDirectoryPath)/directory-link").resolvingSymlinksInPath().lastPathComponent, "existing-directory")
+        }
     }
 
     func test_appendingPathExtension() {
