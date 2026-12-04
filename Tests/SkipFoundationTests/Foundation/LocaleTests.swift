@@ -181,6 +181,9 @@ final class LocaleTests: XCTestCase {
         #if !SKIP
         throw XCTSkip("Darwin formats .stringsdict plurals natively")
         #else
+        let previousLocale = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale.US)
+        defer { java.util.Locale.setDefault(previousLocale) }
         let locstr = #"""
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -214,7 +217,7 @@ final class LocaleTests: XCTestCase {
 
         XCTAssertEqual(String.localizedStringWithFormat(format, 0), "No files")
         XCTAssertEqual(String.localizedStringWithFormat(format, 1), "1 file, it's #1")
-        XCTAssertEqual(String.localizedStringWithFormat(format, 1234), "1234 files {100%}")
+        XCTAssertEqual(String.localizedStringWithFormat(format, 1234), "1,234 files {100%}")
         #endif
     }
 
