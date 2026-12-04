@@ -139,7 +139,7 @@ public class Bundle : Hashable, SwiftCustomBridged {
 
     /// Creates a relative path to the given bundle URL
     private func relativeBundleURL(path: String, validate: Bool) -> URL? {
-        let relativeURL = resourceURL?.appendingPathComponent(path.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed) ?? path)
+        let relativeURL = resourceURL?.appendingPathComponent(path)
         if validate, let relativeURL {
             if relativeURL.scheme == AssetURLProtocol.scheme {
                 // check the AssetManager to see if the URL exists

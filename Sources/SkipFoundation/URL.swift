@@ -17,20 +17,30 @@
 public typealias NSURL = URL
 
 public struct URL : Hashable, CustomStringConvertible, Codable, KotlinConverting<java.net.URI>, SwiftCustomBridged {
+    public enum DirectoryHint: Hashable, Sendable {
+        case isDirectory
+        case notDirectory
+        case checkFileSystem
+        case inferFromPath
+    }
+
     internal let platformValue: java.net.URI
-    private let isDirectoryFlag: Bool?
 
     public let baseURL: URL?
 
     public init(platformValue: java.net.URI, isDirectory: Bool? = nil, baseURL: URL? = nil) {
-        self.platformValue = platformValue
-        self.isDirectoryFlag = isDirectory
+        // A trailing slash is what makes a URL a directory (see hasDirectoryPath), so isDirectory adds or removes one
+        if let isDirectory, !platformValue.isOpaque, let rawPath = platformValue.rawPath {
+            let adjustedPath = isDirectory ? URL.addingTrailingSlash(rawPath) : URL.trimmingTrailingSlashes(rawPath)
+            self.platformValue = adjustedPath == rawPath ? platformValue : URL.uri(platformValue, replacingRawPath: adjustedPath)
+        } else {
+            self.platformValue = platformValue
+        }
         self.baseURL = baseURL
     }
 
     public init(_ url: URL) {
         self.platformValue = url.platformValue
-        self.isDirectoryFlag = url.isDirectoryFlag
         self.baseURL = url.baseURL
     }
 
@@ -114,9 +124,6 @@ public struct URL : Hashable, CustomStringConvertible, Codable, KotlinConverting
         }
         self.platformValue = url.platformValue
         self.baseURL = baseURL
-        // Use the same logic as the constructor so that `URL(fileURLWithPath: "/tmp/") == URL(string: "file:///tmp/")`
-        let scheme = baseURL?.platformValue.scheme ?? self.platformValue.scheme
-        self.isDirectoryFlag = scheme == "file" && string.hasSuffix("/")
     }
 
     public init?(string: String, encodingInvalidCharacters: Bool) {
@@ -143,7 +150,6 @@ public struct URL : Hashable, CustomStringConvertible, Codable, KotlinConverting
             }
         }
         self.baseURL = nil
-        self.isDirectoryFlag = self.platformValue.scheme == "file" && string.hasSuffix("/")
     }
 
     /// Percent-encode the given query or fragment if it contains invalid characters.
@@ -159,58 +165,78 @@ public struct URL : Hashable, CustomStringConvertible, Codable, KotlinConverting
     }
 
     public init(fileURLWithPath path: String, isDirectory: Bool? = nil, relativeTo base: URL? = nil) {
-        self.platformValue = java.net.URI("file://" + path) // TODO: escaping
-        self.baseURL = base
-        self.isDirectoryFlag = isDirectory ?? path.hasSuffix("/") // TODO: should we hit the file system like NSURL does?
+        // Foundation checks the file system when isDirectory is nil (.checkFileSystem);
+        // Skip infers from the path instead, as the modern init(filePath:) does by default.
+        self.init(filePath: path, directoryHint: isDirectory == true ? DirectoryHint.isDirectory : (isDirectory == false ? DirectoryHint.notDirectory : DirectoryHint.inferFromPath), relativeTo: base)
+    }
+
+    public init(filePath path: String, directoryHint: DirectoryHint = .inferFromPath, relativeTo base: URL? = nil) {
+        // Like Foundation, an empty path refers to the base directory
+        var filePath = path.isEmpty ? "./" : path
+        switch directoryHint {
+        case .isDirectory:
+            filePath = URL.addingTrailingSlash(filePath)
+        case .notDirectory:
+            filePath = URL.trimmingTrailingSlashes(filePath)
+        case .checkFileSystem, .inferFromPath:
+            break
+        }
+        let isAbsolute = filePath.hasPrefix("/")
+        // Like Foundation, an absolute path ignores the base, and a relative path with no base is relative to the current directory
+        let baseURL: URL? = isAbsolute ? nil : (base ?? URL.currentDirectory())
+        // Like Foundation, escape colons in the first segment of a relative path so they aren't parsed as a scheme
+        let encodedPath = isAbsolute ? URL.percentEncodedPath(filePath) : URL.escapingColonsInFirstSegment(URL.percentEncodedPath(filePath))
+        var uri = java.net.URI(isAbsolute ? "file://" + encodedPath : encodedPath)
+        if directoryHint == .checkFileSystem && !encodedPath.hasSuffix("/") {
+            let candidate = URL(platformValue: uri, baseURL: baseURL)
+            if candidate.isFileURL && URL.isDirectoryOnFileSystem(candidate.path) {
+                uri = URL.uri(uri, replacingRawPath: encodedPath + "/")
+            }
+        }
+        self.platformValue = uri
+        self.baseURL = baseURL
     }
 
     @available(*, unavailable)
     init(fileURLWithFileSystemRepresentation: Any, isDirectory: Bool, relativeTo: URL? = nil, unusedp: Nothing? = nil) {
         self.platformValue = java.net.URI("")
         self.baseURL = nil
-        self.isDirectoryFlag = false
     }
 
     @available(*, unavailable)
     public init(fileReferenceLiteralResourceName: String) {
         self.platformValue = java.net.URI("")
         self.baseURL = nil
-        self.isDirectoryFlag = false
     }
 
     @available(*, unavailable)
     init(resolvingBookmarkData: Data, options: Any? = nil, relativeTo: URL? = nil, bookmarkDataIsStale: inout Bool) {
         self.platformValue = java.net.URI("")
         self.baseURL = nil
-        self.isDirectoryFlag = false
     }
 
     @available(*, unavailable)
     init(resolvingAliasFileAt: URL, options: Any? = nil) throws {
         self.platformValue = java.net.URI("")
         self.baseURL = nil
-        self.isDirectoryFlag = false
     }
 
     @available(*, unavailable)
     init?(resource: URLResource) {
         self.platformValue = java.net.URI("")
         self.baseURL = nil
-        self.isDirectoryFlag = false
     }
 
     @available(*, unavailable)
     init(_ parseInput: Any, strategy: Any, unusedp: Nothing? = nil) {
         self.platformValue = java.net.URI("")
         self.baseURL = nil
-        self.isDirectoryFlag = false
     }
 
     @available(*, unavailable)
     public init?(dataRepresentation: Data, relativeTo: URL?, isAbsolute: Bool) {
         self.platformValue = java.net.URI("")
         self.baseURL = nil
-        self.isDirectoryFlag = false
     }
 
     public init(from decoder: Decoder) throws {
@@ -224,7 +250,10 @@ public struct URL : Hashable, CustomStringConvertible, Codable, KotlinConverting
     }
 
     public var description: String {
-        return platformValue.toString()
+        guard let base = baseURL else {
+            return relativeString
+        }
+        return "\(relativeString) -- \(base.description)"
     }
 
     /// Converts this URL to a `java.nio.file.Path`.
@@ -246,11 +275,14 @@ public struct URL : Hashable, CustomStringConvertible, Codable, KotlinConverting
     }
 
     public var hasDirectoryPath: Bool {
-        return self.isDirectoryFlag == true
+        // Like Foundation, a URL is a directory if its path ends with a slash (or a "." or ".." segment)
+        let path = absoluteURL.platformValue.rawPath ?? ""
+        return path.hasSuffix("/") || path.hasSuffix("/.") || path.hasSuffix("/..") || path == "." || path == ".."
     }
 
     public var path: String {
-        return absoluteURL.platformValue.path ?? ""
+        // Like Foundation, the legacy path omits any trailing slash; path(percentEncoded:) retains it
+        return URL.trimmingTrailingSlashes(absoluteURL.platformValue.path ?? "")
     }
 
     public func path(percentEncoded: Bool = true) -> String {
@@ -308,7 +340,7 @@ public struct URL : Hashable, CustomStringConvertible, Codable, KotlinConverting
     }
 
     public var standardized: URL {
-        return URL(platformValue: toPath().normalize().toUri())
+        return URL(platformValue: toPath().normalize().toUri(), isDirectory: hasDirectoryPath)
     }
 
     public var absoluteString: String {
@@ -335,7 +367,7 @@ public struct URL : Hashable, CustomStringConvertible, Codable, KotlinConverting
     }
 
     public var pathComponents: [String] {
-        let path = path
+        let path = absoluteURL.platformValue.path ?? ""
         guard !path.isEmpty else {
             return []
         }
@@ -363,7 +395,7 @@ public struct URL : Hashable, CustomStringConvertible, Codable, KotlinConverting
     }
 
     public var relativePath: String {
-        return platformValue.path
+        return URL.trimmingTrailingSlashes(platformValue.path ?? "")
     }
 
     public var relativeString: String {
@@ -379,33 +411,51 @@ public struct URL : Hashable, CustomStringConvertible, Codable, KotlinConverting
     }
 
     public var absoluteURL: URL {
-        if let baseURL = self.baseURL {
-            return URL(platformValue: baseURL.platformValue.resolve(platformValue))
-        } else {
+        guard let baseURL = self.baseURL else {
             return self
         }
-    }
-
-    private func _appendingPathComponent(_ pathComponent: String) -> URL {
-        guard var components = URLComponents(url: self, resolvingAgainstBaseURL: true) else {
-            return self
+        let base = baseURL.absoluteURL.platformValue
+        let resolved = base.resolve(platformValue)
+        // java.net.URI.resolve renders an inherited empty authority as "file:/path"; keep Foundation's "file:///path"
+        if platformValue.scheme == nil, URL.hasAuthorityMarker(base), !URL.hasAuthorityMarker(resolved), let rawPath = resolved.rawPath, rawPath.hasPrefix("/") {
+            return URL(platformValue: URL.uri(resolved, replacingRawPath: rawPath, emptyAuthority: true))
         }
-        var newPath = components.percentEncodedPath
-        if !newPath.hasSuffix("/") {
-            newPath += "/"
-        }
-        newPath += pathComponent
-        components.percentEncodedPath = newPath
-        return components.url(relativeTo: baseURL)!
+        return URL(platformValue: resolved)
     }
 
     public func appendingPathComponent(_ pathComponent: String) -> URL {
-        _appendingPathComponent(pathComponent)
+        // Foundation uses .checkFileSystem for file URLs here; Skip infers from the path, like appending(path:)
+        return appending(path: pathComponent)
     }
 
     public func appendingPathComponent(_ pathComponent: String, isDirectory: Bool) -> URL {
-        let string = _appendingPathComponent(pathComponent).absoluteString
-        return URL(platformValue: java.net.URI(string), isDirectory: isDirectory)
+        return appending(path: pathComponent, directoryHint: isDirectory ? .isDirectory : .notDirectory)
+    }
+
+    public func appending(path: String, directoryHint: DirectoryHint = .inferFromPath) -> URL {
+        // For opaque URIs like Android's "jar:file:/app.apk!/path" or "mailto:a@b?subject=c", append to the scheme-specific part before any query
+        let basePath = platformValue.isOpaque ? URL.opaquePath(platformValue) : (platformValue.rawPath ?? "")
+        var encodedPath = URL.percentEncodedPath(directoryHint == .isDirectory ? URL.addingTrailingSlash(path) : path)
+        if basePath.hasSuffix("/") && encodedPath.hasPrefix("/") {
+            encodedPath = encodedPath.dropFirst()
+        } else if !basePath.hasSuffix("/") && !encodedPath.hasPrefix("/") && (!basePath.isEmpty || platformValue.rawAuthority != nil) {
+            encodedPath = "/" + encodedPath
+        } else if basePath.isEmpty && platformValue.scheme == nil && platformValue.rawAuthority == nil && encodedPath != URL.escapingColonsInFirstSegment(encodedPath) {
+            // Like Foundation, prefix "./" so the first segment isn't parsed as a scheme
+            encodedPath = "./" + encodedPath
+        }
+        var newPath = basePath + encodedPath
+        if directoryHint == .checkFileSystem && !newPath.hasSuffix("/") {
+            let candidate = URL(platformValue: URL.uri(platformValue, replacingRawPath: newPath), baseURL: baseURL)
+            if candidate.isFileURL && URL.isDirectoryOnFileSystem(candidate.path) {
+                newPath += "/"
+            }
+        }
+        return URL(platformValue: URL.uri(platformValue, replacingRawPath: newPath), baseURL: baseURL)
+    }
+
+    public mutating func append(path: String, directoryHint: DirectoryHint = .inferFromPath) {
+        self = appending(path: path, directoryHint: directoryHint)
     }
 
     public mutating func appendPathComponent(_ pathComponent: String) {
@@ -524,7 +574,8 @@ public struct URL : Hashable, CustomStringConvertible, Codable, KotlinConverting
         //    return URL(platformValue: normalized.toUri().toURL())
         //}
         do {
-            return URL(platformValue: originalPath.toRealPath().toUri())
+            // Path.toUri() adds a trailing slash to existing directories; Foundation keeps the original URL's directory hint
+            return URL(platformValue: originalPath.toRealPath().toUri(), isDirectory: hasDirectoryPath)
         } catch {
             // this will fail if the file does not exist, but Foundation expects it to return the path itself
             return self
@@ -541,7 +592,7 @@ public struct URL : Hashable, CustomStringConvertible, Codable, KotlinConverting
             return false
         }
         // check whether the resource can be reached by opening and closing a connection
-        platformValue.toURL().openConnection().getInputStream().close()
+        absoluteURL.platformValue.toURL().openConnection().getInputStream().close()
         return true
     }
 
@@ -616,7 +667,98 @@ public struct URL : Hashable, CustomStringConvertible, Codable, KotlinConverting
     }
 
     public override func kotlin(nocopy: Bool = false) -> java.net.URI {
-        return platformValue
+        return absoluteURL.platformValue
+    }
+
+    private static func percentEncodedPath(_ path: String) -> String {
+        return path.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlPathAllowed) ?? path
+    }
+
+    private static func addingTrailingSlash(_ path: String) -> String {
+        return path.hasSuffix("/") ? path : path + "/"
+    }
+
+    private static func trimmingTrailingSlashes(_ path: String) -> String {
+        var trimmed = path
+        while trimmed.count > 1 && trimmed.hasSuffix("/") {
+            trimmed = trimmed.dropLast()
+        }
+        return trimmed
+    }
+
+    /// Whether the URI was written with a "//" authority marker, even if the authority is empty, as in "file:///tmp".
+    private static func hasAuthorityMarker(_ uri: java.net.URI) -> Bool {
+        return uri.rawAuthority != nil || (uri.rawSchemeSpecificPart ?? "").hasPrefix("//")
+    }
+
+    /// Returns the URI with only its raw path replaced, preserving the original encoding of its other components.
+    private static func uri(_ original: java.net.URI, replacingRawPath rawPath: String, emptyAuthority: Bool = false) -> java.net.URI {
+        var string = ""
+        if let scheme = original.scheme {
+            string += scheme + ":"
+        }
+        if original.isOpaque {
+            string += rawPath
+            if let query = opaqueQuery(original) {
+                string += "?" + query
+            }
+            if let fragment = original.rawFragment {
+                string += "#" + fragment
+            }
+            return java.net.URI(string)
+        }
+        if let authority = original.rawAuthority {
+            string += "//" + authority
+        } else if emptyAuthority || hasAuthorityMarker(original) {
+            string += "//"
+        }
+        string += rawPath
+        if let query = original.rawQuery {
+            string += "?" + query
+        }
+        if let fragment = original.rawFragment {
+            string += "#" + fragment
+        }
+        return java.net.URI(string)
+    }
+
+    /// The part of an opaque URI's scheme-specific part before any query, like "a@b" in "mailto:a@b?subject=c"
+    private static func opaquePath(_ uri: java.net.URI) -> String {
+        let part = uri.rawSchemeSpecificPart ?? ""
+        guard let queryIndex = part.firstIndex(of: "?") else {
+            return part
+        }
+        return part.prefix(upTo: queryIndex)
+    }
+
+    /// The query in an opaque URI's scheme-specific part, like "subject=c" in "mailto:a@b?subject=c"
+    private static func opaqueQuery(_ uri: java.net.URI) -> String? {
+        let part = uri.rawSchemeSpecificPart ?? ""
+        guard let queryIndex = part.firstIndex(of: "?") else {
+            return nil
+        }
+        return part.suffix(from: queryIndex + 1)
+    }
+
+    private static func escapingColonsInFirstSegment(_ path: String) -> String {
+        var escaped = ""
+        var inFirstSegment = true
+        for character in path {
+            if character == "/" {
+                inFirstSegment = false
+            }
+            escaped += inFirstSegment && character == ":" ? "%3A" : "\(character)"
+        }
+        return escaped
+    }
+
+    private static func isDirectoryOnFileSystem(_ path: String) -> Bool {
+        do {
+            // Like Foundation, don't follow a symbolic link in the last path component
+            return java.nio.file.Files.isDirectory(java.nio.file.Paths.get(path), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+        } catch {
+            return false // e.g., InvalidPathException for a path containing NUL
+        }
     }
 }
 
