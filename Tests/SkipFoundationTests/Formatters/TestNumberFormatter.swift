@@ -113,6 +113,14 @@ class TestNumberFormatter: XCTestCase {
         XCTAssertEqual(numberFormatter.groupingSize, 3)
     }
 
+    func test_percentFormattingWithLanguageOnlyLocale() {
+        let numberFormatter = NumberFormatter()
+        numberFormatter.locale = Locale(identifier: "en")
+        numberFormatter.numberStyle = .percent
+
+        XCTAssertEqual(numberFormatter.string(from: NSNumber(value: 0.25)), "25%")
+    }
+
     func test_defaultScientificPropertyValues() {
         let numberFormatter = NumberFormatter()
         numberFormatter.numberStyle = NumberFormatter.Style.scientific

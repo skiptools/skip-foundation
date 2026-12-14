@@ -79,8 +79,9 @@ public class NumberFormatter: Formatter {
             let symbols = self.platformValue.decimalFormatSymbols
             if let loc = _locale?.platformValue {
                 self.platformValue.applyLocalizedPattern(fmt.toLocalizedPattern())
-                symbols.currency = PlatformCurrency.getInstance(loc)
-                //symbols.currencySymbol = symbols.currency.getSymbol(loc) // also needed or else the sumbol is not applied
+                if let currency = PlatformCurrency.getInstance(loc) {
+                    symbols.currency = currency
+                }
             } else {
                 self.platformValue.applyPattern(fmt.toPattern())
             }
@@ -97,8 +98,8 @@ public class NumberFormatter: Formatter {
 
         set {
             self._locale = newValue
-            if let loc = newValue {
-                applySymbol { $0.currency = PlatformCurrency.getInstance(loc.platformValue) }
+            if let loc = newValue, let currency = PlatformCurrency.getInstance(loc.platformValue) {
+                applySymbol { $0.currency = currency }
             }
         }
     }
