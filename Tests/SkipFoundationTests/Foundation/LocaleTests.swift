@@ -336,7 +336,7 @@ final class LocaleTests: XCTestCase {
             throw XCTSkip("SwiftPM does not process Localizable.xcstrings")
         }
 
-        XCTAssertEqual(["ar", "en", "fr", "he", "ja", "pt-BR", "ru", "sv", "uk", "zh-Hans"], localizations.sorted())
+        XCTAssertEqual(["ar", "en", "fr", "he", "ja", "pt-BR", "ru", "sv", "uk", "zh-Hans", "zh-Hant"], localizations.sorted())
 
         #if !SKIP
         let devloc = Bundle.module.developmentLocalization
@@ -412,6 +412,32 @@ final class LocaleTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testLocalizationFollowsScript() throws {
+        #if !SKIP
+        throw XCTSkip("String(localized:locale:) does not select the localization on Darwin")
+        #else
+        func done(_ identifier: String) -> String {
+            String(localized: "Done", table: nil, bundle: Bundle.module, locale: Locale(identifier: identifier), comment: nil)
+        }
+
+        for traditional in ["zh-Hant", "zh-Hant-TW", "zh-Hant-HK", "zh_Hant_TW", "zh-TW", "zh-HK", "zh-MO"] {
+            XCTAssertEqual("已完成", done(traditional), traditional)
+        }
+        for simplified in ["zh", "zh-CN", "zh-SG", "zh-Hans", "zh-Hans-CN", "zh-Hans-SG", "zh-Hans-HK"] {
+            XCTAssertEqual("完成", done(simplified), simplified)
+        }
+        XCTAssertEqual("Terminé", done("fr-CA"))
+        XCTAssertEqual(done("pt-BR"), done("pt-Latn-BR"))
+        XCTAssertEqual("Done", done("es-419"))
+
+        // a region's own localization comes before its script's
+        let tags = Locale(identifier: "zh-Hant-HK").localeSearchTags
+        XCTAssertTrue(tags.firstIndex(of: "zh-HK")! < tags.firstIndex(of: "zh-Hant")!)
+        XCTAssertTrue(Locale(identifier: "sr-Latn-RS").localeSearchTags.contains("sr-Latn"))
+        XCTAssertTrue(Locale(identifier: "es-419").localeSearchTags.contains("es"))
+        #endif
     }
 
     func testLocalizedBundles() throws {
