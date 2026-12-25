@@ -89,6 +89,12 @@ public struct Locale : Hashable, SwiftCustomBridged, KotlinConverting<java.util.
         } else if let variantCode = self.variantCode, !variantCode.isEmpty {
             identifiers.append(languageCode + "-" + variantCode)
         }
+        // for an identifier like "zh_Hant_TW", seek "zh-Hant.lproj"; Chinese with no script is in the script its region writes
+        if let scriptCode = self.scriptCode, !scriptCode.isEmpty {
+            identifiers.append(languageCode + "-" + scriptCode)
+        } else if languageCode == "zh", ["TW", "HK", "MO"].contains(self.regionCode ?? "") {
+            identifiers.append("zh-Hant")
+        }
         // special case: un-specified "zh" should fall back to zh-Hans
         if languageCode == "zh" {
             identifiers.append("zh-Hans")
