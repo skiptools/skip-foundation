@@ -78,24 +78,34 @@ public struct Locale : Hashable, SwiftCustomBridged, KotlinConverting<java.util.
         // for an identifier like "fr_CA_QC", seek "fr-QC-CA.lproj" and "fr-CA.lproj" and "fr.lproj"
         var identifiers = [self.canonicalIdentifier]
         let languageCode = self.languageCode ?? ""
-        // Prefer an explicit Chinese script over the region's default script.
-        if languageCode == "zh" {
-            if let scriptCode = self.scriptCode, !scriptCode.isEmpty {
-                identifiers.append("zh-" + scriptCode)
-            } else if let regionCode = self.regionCode, ["TW", "HK", "MO"].contains(regionCode) {
-                identifiers.append("zh-Hant")
-            }
-        }
+        var scriptCode = self.scriptCode ?? ""
         if let regionCode = self.regionCode, !regionCode.isEmpty {
+            // Prefer a regional Chinese localization only when its likely script matches.
+            if languageCode == "zh" {
+                let regionalLocale = android.icu.util.ULocale.forLanguageTag("zh-" + regionCode)
+                let regionalScript = android.icu.util.ULocale.addLikelySubtags(regionalLocale).getScript()
+                if scriptCode.isEmpty {
+                    scriptCode = regionalScript
+                } else if scriptCode != regionalScript {
+                    identifiers.append("zh-" + scriptCode)
+                }
+            }
             if let variantCode = self.variantCode, !variantCode.isEmpty {
                 identifiers.append(languageCode + "-" + variantCode + "-" + regionCode)
                 identifiers.append(languageCode + "-" + variantCode)
-                identifiers.append(languageCode + "-" + regionCode)
-            } else {
-                identifiers.append(languageCode + "-" + regionCode)
+            }
+            let regionalIdentifier = languageCode + "-" + regionCode
+            if regionalIdentifier != self.canonicalIdentifier {
+                identifiers.append(regionalIdentifier)
             }
         } else if let variantCode = self.variantCode, !variantCode.isEmpty {
             identifiers.append(languageCode + "-" + variantCode)
+        }
+        if !scriptCode.isEmpty {
+            let scriptIdentifier = languageCode + "-" + scriptCode
+            if !identifiers.contains(scriptIdentifier) {
+                identifiers.append(scriptIdentifier)
+            }
         }
         // Keep Simplified Chinese as the fallback when no closer match exists.
         if languageCode == "zh" && !identifiers.contains("zh-Hans") {

@@ -336,7 +336,7 @@ final class LocaleTests: XCTestCase {
             throw XCTSkip("SwiftPM does not process Localizable.xcstrings")
         }
 
-        XCTAssertEqual(["ar", "en", "fr", "he", "ja", "pt-BR", "ru", "sv", "uk", "zh-Hans", "zh-Hant"], localizations.sorted())
+        XCTAssertEqual(["ar", "en", "fr", "he", "ja", "pt-BR", "ru", "sr-Latn", "sv", "uk", "zh-Hans", "zh-Hant"], localizations.sorted())
 
         #if !SKIP
         let devloc = Bundle.module.developmentLocalization
@@ -415,11 +415,48 @@ final class LocaleTests: XCTestCase {
     }
 
     #if SKIP
+    func testLocalizationFollowsScript() {
+        func done(_ identifier: String) -> String {
+            String(localized: "Done", bundle: Bundle.module, locale: Locale(identifier: identifier))
+        }
+
+        XCTAssertEqual("Gotovo", done("sr-Latn-RS"))
+        XCTAssertEqual("OK", done("pt-Latn-BR"))
+        XCTAssertEqual("Terminé", done("fr-CA"))
+        XCTAssertEqual("Done", done("es-419"))
+    }
+
+    func testLocalizationSearchOrder() {
+        XCTAssertEqual(["sr-Latn-RS", "sr-RS", "sr-Latn", "sr"], Locale(identifier: "sr-Latn-RS").localeSearchTags)
+        XCTAssertEqual(["sr-Latn", "sr"], Locale(identifier: "sr-Latn").localeSearchTags)
+    }
+
+    func testChineseLocalizationSearchOrderWithMatchingScript() {
+        for region in ["HK", "TW", "MO"] {
+            let identifier = "zh-Hant-" + region
+            XCTAssertEqual([identifier, "zh-" + region, "zh-Hant", "zh-Hans", "zh"], Locale(identifier: identifier).localeSearchTags)
+        }
+        XCTAssertEqual(["zh-Hans-CN", "zh-CN", "zh-Hans", "zh"], Locale(identifier: "zh-Hans-CN").localeSearchTags)
+    }
+
+    func testChineseLocalizationSearchOrderWithConflictingScript() {
+        for region in ["HK", "TW", "MO"] {
+            let identifier = "zh-Hans-" + region
+            XCTAssertEqual([identifier, "zh-Hans", "zh-" + region, "zh"], Locale(identifier: identifier).localeSearchTags)
+        }
+        XCTAssertEqual(["zh-Hant-CN", "zh-Hant", "zh-CN", "zh-Hans", "zh"], Locale(identifier: "zh-Hant-CN").localeSearchTags)
+    }
+
+    func testChineseLocalizationSearchOrderWithoutExplicitScript() {
+        XCTAssertEqual(["zh-HK", "zh-Hant", "zh-Hans", "zh"], Locale(identifier: "zh-HK").localeSearchTags)
+        XCTAssertEqual(["zh-CN", "zh-Hans", "zh"], Locale(identifier: "zh-CN").localeSearchTags)
+    }
+
     func testChineseLocalizationWithExplicitScript() {
-        for identifier in ["zh-Hant", "zh-Hant-TW", "zh-Hant-HK", "zh-Hant-MO", "zh-Hant-CN"] {
+        for identifier in ["zh-Hant", "zh-Hant-TW", "zh_Hant_TW", "zh-Hant-HK", "zh-Hant-MO", "zh-Hant-CN"] {
             XCTAssertEqual("設定", String(localized: "Settings", bundle: Bundle.module, locale: Locale(identifier: identifier)), identifier)
         }
-        for identifier in ["zh-Hans", "zh-Hans-CN", "zh-Hans-TW"] {
+        for identifier in ["zh-Hans", "zh-Hans-CN", "zh-Hans-TW", "zh-Hans-HK", "zh-Hans-SG"] {
             XCTAssertEqual("设置", String(localized: "Settings", bundle: Bundle.module, locale: Locale(identifier: identifier)), identifier)
         }
     }

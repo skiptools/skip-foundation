@@ -58,6 +58,12 @@
             "value" : "Готово"
           }
         },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gotovo"
+          }
+        },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
