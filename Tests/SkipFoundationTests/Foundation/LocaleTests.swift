@@ -429,7 +429,27 @@ final class LocaleTests: XCTestCase {
     func testLocalizationSearchOrder() {
         XCTAssertEqual(["sr-Latn-RS", "sr-RS", "sr-Latn", "sr"], Locale(identifier: "sr-Latn-RS").localeSearchTags)
         XCTAssertEqual(["sr-Latn", "sr"], Locale(identifier: "sr-Latn").localeSearchTags)
-        XCTAssertEqual(["zh-Hant-HK", "zh-Hant", "zh-HK", "zh-Hans", "zh"], Locale(identifier: "zh-Hant-HK").localeSearchTags)
+    }
+
+    func testChineseLocalizationSearchOrderWithMatchingScript() {
+        for region in ["HK", "TW", "MO"] {
+            let identifier = "zh-Hant-" + region
+            XCTAssertEqual([identifier, "zh-" + region, "zh-Hant", "zh-Hans", "zh"], Locale(identifier: identifier).localeSearchTags)
+        }
+        XCTAssertEqual(["zh-Hans-CN", "zh-CN", "zh-Hans", "zh"], Locale(identifier: "zh-Hans-CN").localeSearchTags)
+    }
+
+    func testChineseLocalizationSearchOrderWithConflictingScript() {
+        for region in ["HK", "TW", "MO"] {
+            let identifier = "zh-Hans-" + region
+            XCTAssertEqual([identifier, "zh-Hans", "zh-" + region, "zh"], Locale(identifier: identifier).localeSearchTags)
+        }
+        XCTAssertEqual(["zh-Hant-CN", "zh-Hant", "zh-CN", "zh-Hans", "zh"], Locale(identifier: "zh-Hant-CN").localeSearchTags)
+    }
+
+    func testChineseLocalizationSearchOrderWithoutExplicitScript() {
+        XCTAssertEqual(["zh-HK", "zh-Hant", "zh-Hans", "zh"], Locale(identifier: "zh-HK").localeSearchTags)
+        XCTAssertEqual(["zh-CN", "zh-Hans", "zh"], Locale(identifier: "zh-CN").localeSearchTags)
     }
 
     func testChineseLocalizationWithExplicitScript() {
