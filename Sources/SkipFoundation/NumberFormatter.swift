@@ -77,14 +77,12 @@ public class NumberFormatter: Formatter {
             }
 
             let symbols = self.platformValue.decimalFormatSymbols
-            if let loc = _locale?.platformValue {
-                self.platformValue.applyLocalizedPattern(fmt.toLocalizedPattern())
-                if let currency = PlatformCurrency.getInstance(loc) {
-                    symbols.currency = currency
-                }
-            } else {
-                self.platformValue.applyPattern(fmt.toPattern())
+            self.platformValue.applyPattern(fmt.toPattern())
+
+            if let loc = _locale?.platformValue, let currency = PlatformCurrency.getInstance(loc) {
+                symbols.currency = currency
             }
+
             self.platformValue.decimalFormatSymbols = symbols
         }
     }

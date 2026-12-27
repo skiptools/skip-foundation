@@ -78,6 +78,14 @@ public struct Locale : Hashable, SwiftCustomBridged, KotlinConverting<java.util.
         // for an identifier like "fr_CA_QC", seek "fr-QC-CA.lproj" and "fr-CA.lproj" and "fr.lproj"
         var identifiers = [self.canonicalIdentifier]
         let languageCode = self.languageCode ?? ""
+        // Prefer an explicit Chinese script over the region's default script.
+        if languageCode == "zh" {
+            if let scriptCode = self.scriptCode, !scriptCode.isEmpty {
+                identifiers.append("zh-" + scriptCode)
+            } else if let regionCode = self.regionCode, ["TW", "HK", "MO"].contains(regionCode) {
+                identifiers.append("zh-Hant")
+            }
+        }
         if let regionCode = self.regionCode, !regionCode.isEmpty {
             if let variantCode = self.variantCode, !variantCode.isEmpty {
                 identifiers.append(languageCode + "-" + variantCode + "-" + regionCode)
@@ -89,14 +97,14 @@ public struct Locale : Hashable, SwiftCustomBridged, KotlinConverting<java.util.
         } else if let variantCode = self.variantCode, !variantCode.isEmpty {
             identifiers.append(languageCode + "-" + variantCode)
         }
-        // for an identifier like "zh_Hant_TW", seek "zh-Hant.lproj"; Chinese with no script is in the script its region writes
-        if let scriptCode = self.scriptCode, !scriptCode.isEmpty {
-            identifiers.append(languageCode + "-" + scriptCode)
-        } else if languageCode == "zh", ["TW", "HK", "MO"].contains(self.regionCode ?? "") {
-            identifiers.append("zh-Hant")
+        if languageCode != "zh", let scriptCode = self.scriptCode, !scriptCode.isEmpty {
+            let scriptIdentifier = languageCode + "-" + scriptCode
+            if scriptIdentifier != self.canonicalIdentifier {
+                identifiers.append(scriptIdentifier)
+            }
         }
-        // special case: un-specified "zh" should fall back to zh-Hans
-        if languageCode == "zh" {
+        // Keep Simplified Chinese as the fallback when no closer match exists.
+        if languageCode == "zh" && !identifiers.contains("zh-Hans") {
             identifiers.append("zh-Hans")
         }
         identifiers.append(languageCode)
