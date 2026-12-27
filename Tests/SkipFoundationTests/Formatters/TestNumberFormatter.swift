@@ -113,6 +113,28 @@ class TestNumberFormatter: XCTestCase {
         XCTAssertEqual(numberFormatter.groupingSize, 3)
     }
 
+    func test_currencyFormattingWithCustomSeparatorsBeforeSettingStyle() {
+        let numberFormatter = NumberFormatter()
+        numberFormatter.locale = Locale(identifier: "en_US")
+        numberFormatter.decimalSeparator = ","
+        numberFormatter.groupingSeparator = "."
+        numberFormatter.currencyDecimalSeparator = ","
+        numberFormatter.currencyGroupingSeparator = "."
+        numberFormatter.numberStyle = .currency
+
+        XCTAssertEqual(numberFormatter.string(from: 1234.56), "$1.234,56")
+    }
+
+    func test_decimalFormattingWithCustomSeparatorsBeforeSettingStyle() {
+        let numberFormatter = NumberFormatter()
+        numberFormatter.locale = Locale(identifier: "de_DE")
+        numberFormatter.decimalSeparator = "."
+        numberFormatter.groupingSeparator = ","
+        numberFormatter.numberStyle = .decimal
+
+        XCTAssertEqual(numberFormatter.string(from: 1234.56), "1,234.56")
+    }
+
     func test_percentFormattingWithLanguageOnlyLocale() {
         let numberFormatter = NumberFormatter()
         numberFormatter.locale = Locale(identifier: "en")
