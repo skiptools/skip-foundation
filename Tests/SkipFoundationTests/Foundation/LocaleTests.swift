@@ -336,7 +336,7 @@ final class LocaleTests: XCTestCase {
             throw XCTSkip("SwiftPM does not process Localizable.xcstrings")
         }
 
-        XCTAssertEqual(["ar", "en", "fr", "he", "ja", "pt-BR", "ru", "sv", "uk", "zh-Hans"], localizations.sorted())
+        XCTAssertEqual(["ar", "en", "fr", "he", "ja", "pt-BR", "ru", "sv", "uk", "zh-Hans", "zh-Hant"], localizations.sorted())
 
         #if !SKIP
         let devloc = Bundle.module.developmentLocalization
@@ -413,6 +413,26 @@ final class LocaleTests: XCTestCase {
             }
         }
     }
+
+    #if SKIP
+    func testChineseLocalizationWithExplicitScript() {
+        for identifier in ["zh-Hant", "zh-Hant-TW", "zh-Hant-HK", "zh-Hant-MO", "zh-Hant-CN"] {
+            XCTAssertEqual("設定", String(localized: "Settings", bundle: Bundle.module, locale: Locale(identifier: identifier)), identifier)
+        }
+        for identifier in ["zh-Hans", "zh-Hans-CN", "zh-Hans-TW"] {
+            XCTAssertEqual("设置", String(localized: "Settings", bundle: Bundle.module, locale: Locale(identifier: identifier)), identifier)
+        }
+    }
+
+    func testChineseLocalizationWithoutExplicitScript() {
+        for identifier in ["zh-TW", "zh-HK", "zh-MO"] {
+            XCTAssertEqual("設定", String(localized: "Settings", bundle: Bundle.module, locale: Locale(identifier: identifier)), identifier)
+        }
+        for identifier in ["zh", "zh-CN", "zh-SG"] {
+            XCTAssertEqual("设置", String(localized: "Settings", bundle: Bundle.module, locale: Locale(identifier: identifier)), identifier)
+        }
+    }
+    #endif
 
     func testLocalizedBundles() throws {
         if isMacOS && !isJava {
