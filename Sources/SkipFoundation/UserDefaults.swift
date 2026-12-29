@@ -106,6 +106,9 @@ public class UserDefaults: KotlinConverting<android.content.SharedPreferences> {
         } else if let v = value as? Date {
             prefs.putString(defaultName, dateToString(v))
             putUnrepresentableType(prefs, type: .date, forKey: defaultName)
+        } else if value is [Any] || value is [String: Any], let json = jsonString(value!) {
+            prefs.putString(defaultName, json)
+            putUnrepresentableType(prefs, type: .json, forKey: defaultName)
         } else {
             // we ignore
             return
@@ -156,6 +159,11 @@ public class UserDefaults: KotlinConverting<android.content.SharedPreferences> {
                         return dateFromString(string)
                     case .url:
                         return URL(string: string)
+                    case .json:
+                        guard let json = try? JSONSerialization.jsonObject(with: string.utf8Data) else {
+                            return nil
+                        }
+                        return fromJSON(json)
                     default: return value
                 }
             }
@@ -399,12 +407,64 @@ public class UserDefaults: KotlinConverting<android.content.SharedPreferences> {
              double = 1,
              date = 2,
              data = 3,
-             url = 4
+             url = 4,
+             json = 5
+    }
+
+    private func jsonString(_ value: Any) -> String? {
+        guard let data = try? JSONSerialization.data(withJSONObject: toJSON(value)) else {
+            return nil
+        }
+        return data.utf8String
+    }
+
+    private func toJSON(_ value: Any) -> Any {
+        if let v = value as? [Any] {
+            return v.map { toJSON($0) }
+        } else if let v = value as? [String: Any] {
+            return v.mapValues { toJSON($0) }
+        } else if let v = value as? Double {
+            return "\(Self.doubleStringPrefix)\(v)"
+        } else if let v = value as? Float {
+            return "\(Self.floatStringPrefix)\(v)"
+        } else if let v = value as? Int64 {
+            return "\(Self.int64StringPrefix)\(v)"
+        } else if let v = value as? Data {
+            return "\(Self.dataStringPrefix)\(dataToString(v))"
+        } else if let v = value as? Date {
+            return "\(Self.dateStringPrefix)\(dateToString(v))"
+        } else {
+            return value
+        }
+    }
+
+    private func fromJSON(_ value: Any) -> Any {
+        if let v = value as? [Any] {
+            return v.map { fromJSON($0) }
+        } else if let v = value as? [String: Any] {
+            return v.mapValues { fromJSON($0) }
+        } else if let v = value as? String {
+            if v.hasPrefix(Self.doubleStringPrefix) {
+                return Double(v.dropFirst(Self.doubleStringPrefix.count)) ?? value
+            } else if v.hasPrefix(Self.floatStringPrefix) {
+                return Float(v.dropFirst(Self.floatStringPrefix.count)) ?? value
+            } else if v.hasPrefix(Self.int64StringPrefix) {
+                return Int64(v.dropFirst(Self.int64StringPrefix.count)) ?? value
+            } else if v.hasPrefix(Self.dataStringPrefix) {
+                return dataFromString(v.dropFirst(Self.dataStringPrefix.count)) ?? value
+            } else if v.hasPrefix(Self.dateStringPrefix) {
+                return dateFromString(v.dropFirst(Self.dateStringPrefix.count)) ?? value
+            }
+        }
+        return value
     }
     
     private static let unrepresentableTypePrefix = "__unrepresentable__:"
     private static let dataStringPrefix = "__data__:"
     private static let dateStringPrefix = "__date__:"
+    private static let doubleStringPrefix = "__double__:"
+    private static let floatStringPrefix = "__float__:"
+    private static let int64StringPrefix = "__int64__:"
     private static let dateFormatter = ISO8601DateFormatter()
 
     private func removeFloatSlop(_ value: Float) -> Float {

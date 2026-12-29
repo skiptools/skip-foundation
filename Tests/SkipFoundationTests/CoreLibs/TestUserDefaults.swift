@@ -455,4 +455,39 @@ class TestUserDefaults : XCTestCase {
         XCTAssertEqual(0, defaults.integer(forKey: "nilkey"))
         XCTAssertNil(defaults.string(forKey: "nilkey"))
     }
+
+    func test_setValue_Array() {
+        let defaults = UserDefaults.standard
+        let value: [Any] = ["{\"id\":1}", "two"]
+        defaults.set(value, forKey: "arraykey")
+        XCTAssertEqual(defaults.object(forKey: "arraykey") as? [String], ["{\"id\":1}", "two"])
+        let empty: [Any] = []
+        defaults.set(empty, forKey: "arraykey")
+        XCTAssertEqual((defaults.object(forKey: "arraykey") as? [String])?.count, 0)
+    }
+
+    func test_setValue_ArrayKeepsElementTypes() {
+        let defaults = UserDefaults.standard
+        let date = Date(timeIntervalSince1970: 1_000.0)
+        let value: [Any] = [1.0, Float(2.0), Int64(3), 4, true, date, Data([UInt8(5)]), ["nested": [6.0]]]
+        defaults.set(value, forKey: "typeskey")
+        let stored = defaults.object(forKey: "typeskey") as? [Any]
+        XCTAssertEqual(stored?[0] as? Double, 1.0)
+        XCTAssertEqual(stored?[1] as? Float, Float(2.0))
+        XCTAssertEqual(stored?[2] as? Int64, Int64(3))
+        XCTAssertEqual(stored?[3] as? Int, 4)
+        XCTAssertEqual(stored?[4] as? Bool, true)
+        XCTAssertEqual(stored?[5] as? Date, date)
+        XCTAssertEqual(stored?[6] as? Data, Data([UInt8(5)]))
+        XCTAssertEqual(((stored?[7] as? [String: Any])?["nested"] as? [Any])?[0] as? Double, 6.0)
+    }
+
+    func test_setValue_Dictionary() {
+        let defaults = UserDefaults.standard
+        let value: [String: Any] = ["name": "fur", "count": 2]
+        defaults.set(value, forKey: "dictkey")
+        let stored = defaults.object(forKey: "dictkey") as? [String: Any]
+        XCTAssertEqual(stored?["name"] as? String, "fur")
+        XCTAssertEqual(stored?["count"] as? Int, 2)
+    }
 }
