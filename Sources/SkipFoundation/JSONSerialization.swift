@@ -127,13 +127,14 @@ open class JSONSerialization {
     }
 
     internal class func _data(withJSONObject value: Any, options opt: WritingOptions, stream: Bool) throws -> Data {
-        var jsonStr = [UInt8]()
+        // Encoded once: a surrogate pair arrives as two pieces, and half of one encodes as "?"
+        var pieces = [String]()
 
         var writer = JSONWriter(
             options: opt,
             writer: { (str: String?) in
                 if let str {
-                    jsonStr.append(contentsOf: str.utf8)
+                    pieces.append(str)
                 }
             }
         )
@@ -158,9 +159,7 @@ open class JSONSerialization {
             try writer.serializeJSON(value)
         }
 
-        let count = jsonStr.count
-        let _ = count
-        return Data(jsonStr) // Data(bytes: &jsonStr, count: count)
+        return pieces.joined().utf8Data
     }
 
     open class func data(withJSONObject value: Any, options opt: WritingOptions = WritingOptions(rawValue: UInt(0))) throws -> Data {

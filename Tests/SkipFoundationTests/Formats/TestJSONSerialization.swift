@@ -1338,6 +1338,10 @@ extension TestJSONSerialization {
         #endif
     }
 
+    func test_serialize_stringOutsideTheBMP() {
+        XCTAssertEqual(try trySerialize(["pumpkin 🎃"]), "[\"pumpkin 🎃\"]")
+    }
+
     func test_serialize_complexObject() {
         let jsonDict = ["a": 4]
         XCTAssertEqual(try trySerialize(jsonDict), "{\"a\":4}")
