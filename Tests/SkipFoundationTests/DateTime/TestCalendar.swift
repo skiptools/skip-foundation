@@ -76,6 +76,39 @@ class TestCalendar: XCTestCase {
         */
     }
 
+    func testWholeCalendarDays() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+
+        // 2026-01-01 to 2026-02-01 at noon.
+        let start = Date(timeIntervalSince1970: 1767268800)
+        let end = Date(timeIntervalSince1970: 1769947200)
+        let days = calendar.dateComponents([.day], from: start, to: end)
+        XCTAssertEqual(days.day, 31)
+        XCTAssertNil(days.month)
+        XCTAssertEqual(calendar.dateComponents([.day], from: end, to: start).day, -31)
+        XCTAssertEqual(calendar.dateComponents([.day], from: start, to: start).day, 0)
+        XCTAssertEqual(calendar.dateComponents([.day], from: start, to: end.addingTimeInterval(-1)).day, 30)
+
+        // December 31 to January 1, and February 28 to March 1 in a leap year.
+        let december = Date(timeIntervalSince1970: 1798718400)
+        XCTAssertEqual(calendar.dateComponents([.day], from: december, to: december.addingTimeInterval(86400)).day, 1)
+        let february = Date(timeIntervalSince1970: 1709121600)
+        XCTAssertEqual(calendar.dateComponents([.day], from: february, to: february.addingTimeInterval(172800)).day, 2)
+    }
+
+    func testWholeCalendarDaysAcrossDaylightSavingTime() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+
+        // Local midnight on March 8 and November 1, 2026.
+        let spring = Date(timeIntervalSince1970: 1772956800)
+        let fall = Date(timeIntervalSince1970: 1793516400)
+        XCTAssertEqual(calendar.dateComponents([.day], from: spring, to: spring.addingTimeInterval(23 * 3600)).day, 1)
+        XCTAssertEqual(calendar.dateComponents([.day], from: fall, to: fall.addingTimeInterval(24 * 3600)).day, 0)
+        XCTAssertEqual(calendar.dateComponents([.day], from: fall, to: fall.addingTimeInterval(25 * 3600)).day, 1)
+    }
+
     func test_gettingDatesOnISO8601Calendar() {
         #if SKIP
         throw XCTSkip("Skip: unsupported ISO8601Calendar")
