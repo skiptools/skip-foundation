@@ -540,6 +540,14 @@ public struct Calendar : Hashable, Codable, CustomStringConvertible {
     }
 
     public func dateComponents(_ components: Set<Calendar.Component>, from start: Date, to end: Date) -> DateComponents {
+        if components.count == 1 && components.contains(.day) {
+            // Count complete local days, including 23- and 25-hour days at DST changes.
+            // With larger units present, day is a remainder rather than a total.
+            let zone = timeZone.platformValue.toZoneId()
+            let startLocal = start.platformValue.toInstant().atZone(zone)
+            let endLocal = end.platformValue.toInstant().atZone(zone)
+            return DateComponents(day: java.time.temporal.ChronoUnit.DAYS.between(startLocal, endLocal).toInt())
+        }
         return DateComponents(fromCalendar: self, in: self.timeZone, from: start, to: end)
     }
 
